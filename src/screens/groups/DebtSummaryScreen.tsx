@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ArrowRight } from 'lucide-react-native';
-import { db } from '../../services/firebase';
+import { db, auth } from '../../services/firebase';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { simplifyDebts, Transaction } from '../../utils/debtOptimizer';
 import { Colors } from '../../theme/colors';
@@ -29,8 +29,12 @@ export default function DebtSummaryScreen({ route, navigation }: any) {
       const memberNames: { [key: string]: string } = {};
       
       for (const id of memberIds) {
-        const uSnap = await getDoc(doc(db, 'users', id));
-        memberNames[id] = uSnap.data()?.name || (id === 'me' ? 'Bạn' : "Thành viên");
+        if (id === auth.currentUser?.uid || id === 'me') {
+          memberNames[id] = 'Bạn';
+        } else {
+          const uSnap = await getDoc(doc(db, 'users', id));
+          memberNames[id] = uSnap.data()?.displayName || uSnap.data()?.name || "Thành viên";
+        }
       }
 
       // 3. Tính Net Balance (Số dư ròng) của từng người

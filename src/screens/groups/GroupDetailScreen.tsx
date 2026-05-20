@@ -7,7 +7,7 @@ import { useInvoiceStore } from '../../store/useInvoiceStore';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db, auth } from '../../services/firebase';
-import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, getDoc, doc } from 'firebase/firestore';
 import { useEffect } from 'react';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -16,6 +16,32 @@ export default function GroupDetailScreen({ route, navigation }: any) {
   const insets = useSafeAreaInsets();
   const { groupId } = route.params;
   const [showQRModal, setShowQRModal] = useState(false);
+  const [memberNames, setMemberNames] = useState<{[key: string]: string}>({});
+
+  useEffect(() => {
+    const fetchMemberNames = async () => {
+      if (!group?.members) return;
+      const names: {[key: string]: string} = {};
+      for (const id of group.members) {
+        if (id === auth.currentUser?.uid || id === 'me') {
+          names[id] = 'Bạn';
+        } else {
+          try {
+            const uSnap = await getDoc(doc(db, 'users', id));
+            if (uSnap.exists()) {
+              names[id] = uSnap.data().displayName || uSnap.data().name || 'Thành viên';
+            } else {
+              names[id] = 'Thành viên';
+            }
+          } catch (e) {
+            names[id] = 'Thành viên';
+          }
+        }
+      }
+      setMemberNames(names);
+    };
+    fetchMemberNames();
+  }, [group?.members]);
   
   const groups = useGroupStore((state) => state.groups);
   const group = groups.find(g => g.id === groupId);
@@ -88,7 +114,7 @@ export default function GroupDetailScreen({ route, navigation }: any) {
       </View>
       <View style={styles.invoiceInfo}>
         <Text style={styles.invoiceTitle} numberOfLines={1}>{invoice.title}</Text>
-        <Text style={styles.invoiceSubtitle} numberOfLines={1}>Trả bởi {invoice.paidByName}</Text>
+        <Text style={styles.invoiceSubtitle} numberOfLines={1}>Trả bởi {memberNames[invoice.paidBy] || invoice.paidByName || 'Thành viên'}</Text>
       </View>
       <Text style={styles.invoiceAmount}>{invoice.amount.toLocaleString()}đ</Text>
     </View>
@@ -189,14 +215,18 @@ export default function GroupDetailScreen({ route, navigation }: any) {
             </TouchableOpacity>
           </View>
           <View style={styles.membersList}>
-            {group.members.map((member, index) => (
-              <View key={index} style={styles.memberItem}>
-                <View style={styles.memberAvatar}>
-                  <Text style={styles.avatarText}>{member.substring(0, 1).toUpperCase()}</Text>
+            {group.members.map((member, index) => {
+              const displayName = memberNames[member] || (member === 'me' ? 'Bạn' : member);
+              const initial = displayName.substring(0, 1).toUpperCase();
+              return (
+                <View key={index} style={styles.memberItem}>
+                  <View style={styles.memberAvatar}>
+                    <Text style={styles.avatarText}>{initial}</Text>
+                  </View>
+                  <Text style={styles.memberName} numberOfLines={1}>{displayName}</Text>
                 </View>
-                <Text style={styles.memberName} numberOfLines={1}>{member === 'me' ? 'Bạn' : member}</Text>
-              </View>
-            ))}
+              );
+            })}
           </View>
         </View>
 

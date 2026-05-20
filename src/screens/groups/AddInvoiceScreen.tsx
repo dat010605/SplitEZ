@@ -98,44 +98,11 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
     if (!imgData) return;
     setLoading(true);
     try {
-      // BƯỚC 1: Dùng OCR.space để lấy chữ từ ảnh
-      console.log("Đang quét chữ bằng OCR.space...");
-      const formData = new FormData();
-      formData.append('base64Image', `data:image/jpeg;base64,${imgData}`);
-      formData.append('apikey', 'K82361817488957'); 
-      formData.append('language', 'vie');
-      formData.append('isOverlayRequired', 'false');
-      formData.append('detectOrientation', 'true');
-      formData.append('scale', 'true');
-
-      const ocrResponse = await fetch('https://api.ocr.space/parse/image', {
-        method: 'POST',
-        body: formData
-      });
-      const ocrResult = await ocrResponse.json();
-      
-      if (ocrResult.OCRExitCode !== 1) {
-        // Gửi toàn bộ phản hồi lỗi lên Firestore để debug
-        await addDoc(collection(db, 'debug_logs'), {
-          error: "OCR.space Error",
-          ocrResult: JSON.stringify(ocrResult),
-          timestamp: serverTimestamp(),
-          device: 'Android APK'
-        });
-        throw new Error(ocrResult.ErrorMessage || "Máy chủ OCR từ chối xử lý ảnh");
-      }
-
-      const rawText = ocrResult.ParsedResults?.[0]?.ParsedText;
-      if (!rawText) throw new Error("Không tìm thấy chữ trong ảnh");
-
-      console.log("Chữ đã quét được:", rawText);
-
-      // BƯỚC 2: Dùng Gemini để sắp xếp lại chữ thành JSON (chỉ gửi text nên cực nhẹ)
+      console.log("Đang quét ảnh bằng Gemini AI...");
       const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
       if (!apiKey) throw new Error("Thiếu Gemini API Key");
 
-      const prompt = `Đây là nội dung quét từ một hóa đơn: "${rawText}". 
-      Hãy trích xuất danh sách các món đồ và giá tiền. 
+      const prompt = `Đây là một hóa đơn. Hãy trích xuất danh sách các món đồ và giá tiền. 
       CHỈ trả về JSON theo cấu trúc: {"items": [{"name": "tên món", "price": 50000}]}. 
       Giá tiền phải là số nguyên. Không thêm văn bản khác.`;
 
@@ -143,11 +110,26 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }]
+          contents: [{
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: "image/jpeg",
+                  data: imgData
+                }
+              }
+            ]
+          }]
         })
       });
 
       const aiData = await aiResponse.json();
+      
+      if (aiData.error) {
+        throw new Error(aiData.error.message || "Lỗi từ máy chủ AI");
+      }
+
       let responseText = aiData.candidates?.[0]?.content?.parts?.[0]?.text;
       
       let finalItems = [];
@@ -161,24 +143,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
             finalItems = result.items;
           }
         } catch (e) {
-          console.log("AI Parse error, falling back to Regex");
-        }
-      }
-
-      // BƯỚC 3: Nếu AI thất bại, dùng Regex để tự lọc (Dự phòng)
-      if (finalItems.length === 0) {
-        console.log("Sử dụng Regex dự phòng...");
-        const lines = rawText.split('\n');
-        for (let line of lines) {
-          // Tìm các dòng có dạng: Tên món ... [Số tiền]
-          const match = line.match(/^(.+?)\s+([\d.,]{4,})\s*$/);
-          if (match) {
-            const name = match[1].trim();
-            const price = parseInt(match[2].replace(/[.,]/g, ''));
-            if (price > 1000) { // Chỉ lấy các món > 1000đ để tránh lấy nhầm số lượng
-              finalItems.push({ name, price });
-            }
-          }
+          console.log("AI Parse error:", e);
         }
       }
 
@@ -193,7 +158,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
         const total = formattedItems.reduce((sum: number, item: any) => sum + item.price, 0);
         setAmount(total.toString());
       } else {
-        Alert.alert('Kết quả quét', `Đã đọc được chữ nhưng không tách được món ăn. Nội dung đọc được:\n\n${rawText.substring(0, 200)}...`);
+        Alert.alert('Kết quả quét', 'Không thể bóc tách món ăn từ ảnh này. Vui lòng thử lại hoặc nhập tay.');
       }
     } catch (error: any) {
       console.log("OCR Error:", error);
