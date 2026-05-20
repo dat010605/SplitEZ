@@ -1,13 +1,13 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import AppNavigator from './src/navigation/AppNavigator';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { registerForPushNotificationsAsync } from './src/services/notifications';
+
+
+import { useNotifications } from './src/hooks/useNotifications';
 
 export default function App() {
-  useEffect(() => {
-    registerForPushNotificationsAsync();
-  }, []);
+  useNotifications();
 
   return (
     <SafeAreaProvider>

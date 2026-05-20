@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TextInput, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../theme/colors';
 import { ChevronLeft, Receipt, DollarSign, Save, Camera, Image as ImageIcon, X, Check } from 'lucide-react-native';
 import { auth, db } from '../../services/firebase';
@@ -280,7 +281,11 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
         <View style={{ width: 28 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+        style={{ flex: 1 }}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
         {!imageUri ? (
           <View style={styles.pickerContainer}>
             <TouchableOpacity style={styles.pickerButton} onPress={takePhoto}>
@@ -312,8 +317,8 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
           {items.map((item) => (
             // @ts-ignore - React 19 type issue with View key
             <View key={item.id} style={styles.itemCard}>
-              <View style={{flexDirection: 'row', justifyContent: 'space-between'}}>
-                <Text style={styles.itemName}>{item.name}</Text>
+              <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'}}>
+                <Text style={[styles.itemName, {flex: 1, marginRight: 10}]} numberOfLines={1}>{item.name}</Text>
                 <Text style={styles.itemPrice}>{item.price.toLocaleString()}đ</Text>
               </View>
               <View style={styles.memberList}>
@@ -337,7 +342,8 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
             <Save color="white" size={20} />
           </TouchableOpacity>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

@@ -49,8 +49,6 @@ const TabNavigator = () => (
       tabBarStyle: {
         backgroundColor: Colors.dark.surface,
         borderTopColor: Colors.dark.border,
-        paddingBottom: 5,
-        height: 60,
       },
       headerShown: false,
     })}
@@ -70,7 +68,7 @@ const MainStack = () => (
     }}
   >
     <Stack.Screen name="Main" component={TabNavigator} options={{ headerShown: false }} />
-    <Stack.Screen name="Create Group" component={CreateGroupScreen} options={{ title: 'Nhóm mới' }} />
+    <Stack.Screen name="Create Group" component={CreateGroupScreen} options={{ headerShown: false }} />
     <Stack.Screen name="Group Detail" component={GroupDetailScreen} options={{ headerShown: false }} />
     <Stack.Screen name="Scan QR" component={ScanQRScreen} options={{ headerShown: false }} />
     <Stack.Screen name="Debt Summary" component={DebtSummaryScreen} options={{ headerShown: false }} />

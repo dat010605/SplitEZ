@@ -157,7 +157,7 @@ export default function GroupListScreen({ navigation }: any) {
         data={filteredGroups}
         renderItem={renderGroupItem}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: 90 }]}
         ListEmptyComponent={() => (
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>

@@ -49,3 +49,54 @@ export interface Transaction {
   
     return result;
   };
+
+export interface RawTransaction {
+  debtor: string;
+  creditor: string;
+  amount: number;
+}
+
+export function simplifyRawDebts(transactions: RawTransaction[]): RawTransaction[] {
+  const netBalances = new Map<string, number>();
+
+  transactions.forEach(({ debtor, creditor, amount }) => {
+    const safeAmount = Math.round(amount * 100);
+    netBalances.set(debtor, (netBalances.get(debtor) || 0) - safeAmount);
+    netBalances.set(creditor, (netBalances.get(creditor) || 0) + safeAmount);
+  });
+
+  const debtors: { user: string; balance: number }[] = [];
+  const creditors: { user: string; balance: number }[] = [];
+
+  netBalances.forEach((balance, user) => {
+    if (balance < 0) debtors.push({ user, balance: -balance });
+    else if (balance > 0) creditors.push({ user, balance });
+  });
+
+  debtors.sort((a, b) => b.balance - a.balance);
+  creditors.sort((a, b) => b.balance - a.balance);
+
+  const simplifiedTransactions: RawTransaction[] = [];
+  let i = 0;
+  let j = 0;
+
+  while (i < debtors.length && j < creditors.length) {
+    const debtor = debtors[i];
+    const creditor = creditors[j];
+    const settlementAmount = Math.min(debtor.balance, creditor.balance);
+
+    simplifiedTransactions.push({
+      debtor: debtor.user,
+      creditor: creditor.user,
+      amount: settlementAmount / 100,
+    });
+
+    debtor.balance -= settlementAmount;
+    creditor.balance -= settlementAmount;
+
+    if (debtor.balance === 0) i++;
+    if (creditor.balance === 0) j++;
+  }
+
+  return simplifiedTransactions;
+}

@@ -87,8 +87,8 @@ export default function GroupDetailScreen({ route, navigation }: any) {
         <Receipt color={Colors.primary} size={20} />
       </View>
       <View style={styles.invoiceInfo}>
-        <Text style={styles.invoiceTitle}>{invoice.title}</Text>
-        <Text style={styles.invoiceSubtitle}>Trả bởi {invoice.paidByName}</Text>
+        <Text style={styles.invoiceTitle} numberOfLines={1}>{invoice.title}</Text>
+        <Text style={styles.invoiceSubtitle} numberOfLines={1}>Trả bởi {invoice.paidByName}</Text>
       </View>
       <Text style={styles.invoiceAmount}>{invoice.amount.toLocaleString()}đ</Text>
     </View>

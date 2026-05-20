@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, SafeAreaView, ScrollView, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../theme/colors';
 import { Users, ChevronLeft, Save, Camera } from 'lucide-react-native';
 import { useGroupStore } from '../../store/useGroupStore';
@@ -84,7 +85,11 @@ export default function CreateGroupScreen({ navigation }: any) {
         <View style={{ width: 24 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+        style={{ flex: 1 }}
+      >
+        <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.iconContainer}>
           <TouchableOpacity style={styles.imagePicker} onPress={pickImage}>
             {imageUri ? (
@@ -131,7 +136,8 @@ export default function CreateGroupScreen({ navigation }: any) {
             {!loading && <Save color="white" size={20} />}
           </TouchableOpacity>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

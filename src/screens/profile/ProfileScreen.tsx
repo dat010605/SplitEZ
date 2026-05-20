@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Image, ScrollView, Alert, Switch, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ScrollView, Alert, Switch, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../theme/colors';
 import { Settings, LogOut, Bell, User, Camera, ChevronRight } from 'lucide-react-native';
 import { auth, db } from '../../services/firebase';
@@ -117,8 +118,8 @@ export default function ProfileScreen({ navigation }: any) {
               {loading ? <ActivityIndicator size="small" color="white" /> : <Camera color="white" size={16} />}
             </View>
           </TouchableOpacity>
-          <Text style={styles.userName}>{user?.displayName || 'Người dùng SPLITEZ'}</Text>
-          <Text style={styles.userPhone}>{user?.email}</Text>
+          <Text style={styles.userName} numberOfLines={1}>{user?.displayName || 'Người dùng SPLITEZ'}</Text>
+          <Text style={styles.userPhone} numberOfLines={1}>{user?.email}</Text>
         </View>
 
         <View style={styles.section}>
