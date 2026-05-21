@@ -3,7 +3,7 @@ import { View, Text, FlatList, StyleSheet, TouchableOpacity, ActivityIndicator }
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, Check, Bell } from 'lucide-react-native';
 import { db, auth } from '../../services/firebase';
-import { collection, query, where, orderBy, getDocs, updateDoc, doc, writeBatch } from 'firebase/firestore';
+import { collection, query, where, orderBy, getDocs, updateDoc, doc, writeBatch, onSnapshot } from 'firebase/firestore';
 import { Colors } from '../../theme/colors';
 
 export interface AppNotification {
@@ -22,32 +22,31 @@ export default function NotificationScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchNotifications();
-  }, []);
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
 
-  const fetchNotifications = async () => {
-    if (!auth.currentUser) return;
-    
-    try {
-      const q = query(
-        collection(db, 'notifications'),
-        where('userId', '==', auth.currentUser.uid),
-        orderBy('createdAt', 'desc')
-      );
-      
-      const snapshot = await getDocs(q);
-      const notifs: AppNotification[] = snapshot.docs.map(doc => ({
+    const q = query(
+      collection(db, 'notifications'),
+      where('userId', '==', auth.currentUser.uid),
+      orderBy('createdAt', 'desc')
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const notifs = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       })) as AppNotification[];
-      
       setNotifications(notifs);
-    } catch (error) {
-      console.error('Error fetching notifications:', error);
-    } finally {
       setLoading(false);
-    }
-  };
+    }, (error) => {
+      console.error('Error listening to notifications:', error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const markAsRead = async (id: string) => {
     try {

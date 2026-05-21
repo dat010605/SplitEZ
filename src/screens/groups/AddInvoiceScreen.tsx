@@ -34,6 +34,8 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
   
   const [groupMembers, setGroupMembers] = useState<Member[]>([]);
   const [items, setItems] = useState<InvoiceItem[]>([]);
+  const [paidBy, setPaidBy] = useState<string>(user?.uid || '');
+  const [selectedShares, setSelectedShares] = useState<string[]>([]);
 
   useEffect(() => {
     fetchMembers();
@@ -46,12 +48,23 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
         const memberIds = groupSnap.data().members || [];
         const membersData: Member[] = [];
         for (const mId of memberIds) {
-          const userSnap = await getDoc(doc(db, 'users', mId));
-          if (userSnap.exists()) {
-            membersData.push({ id: mId, name: userSnap.data().name });
+          if (mId === auth.currentUser?.uid) {
+            membersData.push({ id: mId, name: 'Bạn' });
+          } else {
+            const userSnap = await getDoc(doc(db, 'users', mId));
+            if (userSnap.exists()) {
+              const uData = userSnap.data();
+              membersData.push({ 
+                id: mId, 
+                name: uData.displayName || uData.name || 'Thành viên' 
+              });
+            } else {
+              membersData.push({ id: mId, name: 'Thành viên' });
+            }
           }
         }
         setGroupMembers(membersData);
+        setSelectedShares(memberIds);
       }
     } catch (error) { console.error(error); }
   };
@@ -69,9 +82,6 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
       const base64 = result.assets[0].base64 || null;
       setImageUri(uri);
       setBase64Image(base64);
-      if (base64) {
-        processOCR(base64);
-      }
     }
   };
 
@@ -87,94 +97,10 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
       const base64 = result.assets[0].base64 || null;
       setImageUri(uri);
       setBase64Image(base64);
-      if (base64) {
-        processOCR(base64);
-      }
     }
   };
 
-  const processOCR = async (directBase64?: string) => {
-    const imgData = directBase64 || base64Image;
-    if (!imgData) return;
-    setLoading(true);
-    try {
-      console.log("Đang quét ảnh bằng Gemini AI...");
-      const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
-      if (!apiKey) throw new Error("Thiếu Gemini API Key");
-
-      const prompt = `Đây là một hóa đơn. Hãy trích xuất danh sách các món đồ và giá tiền. 
-      CHỈ trả về JSON theo cấu trúc: {"items": [{"name": "tên món", "price": 50000}]}. 
-      Giá tiền phải là số nguyên. Không thêm văn bản khác.`;
-
-      const aiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: "image/jpeg",
-                  data: imgData
-                }
-              }
-            ]
-          }]
-        })
-      });
-
-      const aiData = await aiResponse.json();
-      
-      if (aiData.error) {
-        throw new Error(aiData.error.message || "Lỗi từ máy chủ AI");
-      }
-
-      let responseText = aiData.candidates?.[0]?.content?.parts?.[0]?.text;
-      
-      let finalItems = [];
-
-      if (responseText) {
-        try {
-          const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-          const cleanJson = jsonMatch ? jsonMatch[0] : responseText.replace(/```json|```/g, '').trim();
-          const result = JSON.parse(cleanJson);
-          if (result.items && Array.isArray(result.items)) {
-            finalItems = result.items;
-          }
-        } catch (e) {
-          console.log("AI Parse error:", e);
-        }
-      }
-
-      if (finalItems.length > 0) {
-        const formattedItems = finalItems.map((item: any) => ({
-          id: Math.random().toString(),
-          name: item.name || 'Món không tên',
-          price: Number(item.price) || 0,
-          sharedBy: groupMembers.map(m => m.id)
-        }));
-        setItems(formattedItems);
-        const total = formattedItems.reduce((sum: number, item: any) => sum + item.price, 0);
-        setAmount(total.toString());
-      } else {
-        Alert.alert('Kết quả quét', 'Không thể bóc tách món ăn từ ảnh này. Vui lòng thử lại hoặc nhập tay.');
-      }
-    } catch (error: any) {
-      console.log("OCR Error:", error);
-      // Tự động gửi lỗi lên Firestore để mình (AI) kiểm tra
-      try {
-        await addDoc(collection(db, 'debug_logs'), {
-          error: error.message || 'Unknown error',
-          stack: error.stack || '',
-          timestamp: serverTimestamp(),
-          device: 'Android APK'
-        });
-      } catch (e) { console.log("Không thể gửi log lỗi"); }
-
-      Alert.alert('Lỗi quét hóa đơn', `Chi tiết: ${error.message}. Bạn có thể thử nhập tay hóa đơn.`);
-    } finally { setLoading(false); }
-  };
+  // Quét hóa đơn đã được loại bỏ theo yêu cầu
 
   const toggleMemberForItem = (itemId: string, memberId: string) => {
     setItems(items.map(item => {
@@ -191,11 +117,23 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
       Alert.alert('Lỗi', 'Vui lòng nhập đủ thông tin');
       return;
     }
+    if (items.length === 0 && selectedShares.length === 0) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ít nhất một người chia tiền');
+      return;
+    }
     setLoading(true);
     try {
+      const imageUrl = base64Image ? `data:image/jpeg;base64,${base64Image}` : (imageUri?.startsWith('data:') ? imageUri : null);
+
       await addDoc(collection(db, 'groups', groupId, 'invoices'), {
-        groupId, title, amount: parseFloat(amount),
-        paidBy: user?.uid, items: items, createdAt: serverTimestamp(),
+        groupId,
+        title,
+        amount: parseFloat(amount),
+        paidBy: paidBy,
+        items: items,
+        sharedBy: items.length === 0 ? selectedShares : [],
+        createdAt: serverTimestamp(),
+        imageUrl: imageUrl,
       });
       
       // Gửi thông báo cho các thành viên khác trong nhóm
@@ -208,6 +146,22 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
           
           for (const mId of memberIds) {
             if (mId !== user?.uid) {
+              // 1. Lưu thông báo vào database Firestore để hiển thị trong app
+              try {
+                await addDoc(collection(db, 'notifications'), {
+                  userId: mId,
+                  title: `🧾 Hóa đơn mới: ${groupName}`,
+                  body: `Một hóa đơn mới "${title}" trị giá ${parseFloat(amount).toLocaleString()}đ vừa được thêm vào nhóm.`,
+                  type: 'NEW_INVOICE',
+                  isRead: false,
+                  dataPayload: { groupId },
+                  createdAt: serverTimestamp(),
+                });
+              } catch (dbErr) {
+                console.log('Lỗi lưu thông báo vào DB:', dbErr);
+              }
+
+              // 2. Gửi Push Notification (nếu có pushToken)
               const userSnap = await getDoc(doc(db, 'users', mId));
               if (userSnap.exists()) {
                 const userData = userSnap.data();
@@ -215,7 +169,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
                 const notificationsEnabled = userData.notificationsEnabled !== false;
                 
                 if (pushToken && notificationsEnabled) {
-                  console.log(`Đang gửi thông báo tới token: ${pushToken}`);
+                  console.log(`Đang gửi push notification tới token: ${pushToken}`);
                   await sendPushNotification(
                     pushToken,
                     `🧾 Hóa đơn mới: ${groupName}`,
@@ -223,7 +177,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
                     { groupId }
                   );
                 } else {
-                  console.log(`Không gửi thông báo cho ${mId}: token=${!!pushToken}, enabled=${notificationsEnabled}`);
+                  console.log(`Không gửi push cho ${mId}: token=${!!pushToken}, enabled=${notificationsEnabled}`);
                 }
               }
             }
@@ -234,7 +188,10 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
       }
 
       navigation.goBack();
-    } catch (error) { Alert.alert('Lỗi', 'Không thể lưu'); }
+    } catch (error: any) { 
+      console.error('Lỗi khi lưu hóa đơn:', error);
+      Alert.alert('Lỗi', `Không thể lưu: ${error?.message || error}`); 
+    }
     finally { setLoading(false); }
   };
 
@@ -266,9 +223,6 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
           <View style={styles.previewBox}>
             <Image source={{ uri: imageUri }} style={styles.image} />
             <TouchableOpacity style={styles.removeImg} onPress={() => {setImageUri(null); setItems([]);}}><X color="white" size={20} /></TouchableOpacity>
-            <TouchableOpacity style={styles.ocrBtn} onPress={() => processOCR()} disabled={loading}>
-              {loading ? <ActivityIndicator color="white" /> : <Text style={styles.ocrBtnText}>Quét hóa đơn</Text>}
-            </TouchableOpacity>
           </View>
         )}
 
@@ -289,7 +243,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
               <View style={styles.memberList}>
                 {groupMembers.map(m => (
                   <TouchableOpacity key={m.id} style={[styles.chip, item.sharedBy.includes(m.id) && styles.chipActive]} onPress={() => toggleMemberForItem(item.id, m.id)}>
-                    <Text style={[styles.chipText, item.sharedBy.includes(m.id) && {color: 'white'}]}>{m.name.split(' ').pop()}</Text>
+                    <Text style={[styles.chipText, item.sharedBy.includes(m.id) && {color: 'white'}]}>{(m.name || 'Thành viên').split(' ').pop()}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -301,6 +255,52 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
             <DollarSign color="#64748b" size={20} style={{marginRight: 10}} />
             <TextInput style={styles.input} value={amount} onChangeText={setAmount} keyboardType="numeric" />
           </View>
+
+          <Text style={styles.label}>Người thanh toán</Text>
+          <View style={styles.memberList}>
+            {groupMembers.map(m => {
+              const isSelected = paidBy === m.id;
+              return (
+                <TouchableOpacity 
+                  key={m.id} 
+                  style={[styles.payChip, isSelected && styles.payChipActive]} 
+                  onPress={() => setPaidBy(m.id)}
+                >
+                  <Text style={[styles.chipText, isSelected && {color: 'white', fontWeight: 'bold'}]}>
+                    {(m.name || 'Thành viên').split(' ').pop()}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {items.length === 0 && (
+            <>
+              <Text style={styles.label}>Người chia tiền ({selectedShares.length}/{groupMembers.length})</Text>
+              <View style={styles.memberList}>
+                {groupMembers.map(m => {
+                  const isActive = selectedShares.includes(m.id);
+                  return (
+                    <TouchableOpacity 
+                      key={m.id} 
+                      style={[styles.chip, isActive && styles.chipActive]} 
+                      onPress={() => {
+                        if (isActive) {
+                          setSelectedShares(prev => prev.filter(id => id !== m.id));
+                        } else {
+                          setSelectedShares(prev => [...prev, m.id]);
+                        }
+                      }}
+                    >
+                      <Text style={[styles.chipText, isActive && {color: 'white', fontWeight: 'bold'}]}>
+                        {(m.name || 'Thành viên').split(' ').pop()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          )}
 
           <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={loading}>
             <Text style={styles.saveBtnText}>Lưu & Tính Nợ</Text>
@@ -333,10 +333,12 @@ const styles = StyleSheet.create({
   itemCard: { backgroundColor: '#1e293b', padding: 15, borderRadius: 12, borderLeftWidth: 4, borderLeftColor: Colors.primary },
   itemName: { color: 'white', fontWeight: 'bold' },
   itemPrice: { color: Colors.primary, fontWeight: 'bold' },
-  memberList: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  chip: { backgroundColor: '#0f172a', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, borderWidth: 1, borderColor: '#334155' },
+  memberList: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5, marginBottom: 10 },
+  chip: { backgroundColor: '#0f172a', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15, borderWidth: 1, borderColor: '#334155' },
   chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { color: '#94a3b8', fontSize: 11 },
+  payChip: { backgroundColor: '#0f172a', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15, borderWidth: 1, borderColor: '#334155' },
+  payChipActive: { backgroundColor: Colors.success, borderColor: Colors.success },
+  chipText: { color: '#94a3b8', fontSize: 12 },
   saveBtn: { backgroundColor: Colors.primary, height: 55, borderRadius: 15, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 10 },
   saveBtnText: { color: 'white', fontSize: 16, fontWeight: 'bold' }
 });

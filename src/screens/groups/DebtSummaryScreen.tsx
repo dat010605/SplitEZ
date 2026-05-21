@@ -1,21 +1,92 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ArrowRight } from 'lucide-react-native';
 import { db, auth } from '../../services/firebase';
-import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { simplifyDebts, Transaction } from '../../utils/debtOptimizer';
 import { Colors } from '../../theme/colors';
+import { sendPushNotification } from '../../services/notifications';
 
 export default function DebtSummaryScreen({ route, navigation }: any) {
   const { groupId } = route.params;
   const [loading, setLoading] = useState(true);
   const [optimizedTransactions, setOptimizedTransactions] = useState<Transaction[]>([]);
   const [balances, setBalances] = useState<{name: string, net: number}[]>([]);
+  const [sendingReminders, setSendingReminders] = useState(false);
 
   useEffect(() => {
     calculateDebts();
   }, []);
+
+  const handleSendReminders = async () => {
+    if (!auth.currentUser) return;
+    const userId = auth.currentUser.uid;
+    
+    // Find all transactions where the current user is the creditor (to === userId)
+    const myDebtors = optimizedTransactions.filter(tx => tx.to === userId);
+    
+    if (myDebtors.length === 0) {
+      Alert.alert('Thông báo', 'Không có ai nợ tiền bạn trong nhóm này.');
+      return;
+    }
+    
+    setSendingReminders(true);
+    try {
+      // Get current user display name
+      const currentUserSnap = await getDoc(doc(db, 'users', userId));
+      const currentUserName = currentUserSnap.exists()
+        ? (currentUserSnap.data()?.displayName || currentUserSnap.data()?.name || 'Thành viên')
+        : 'Một thành viên';
+
+      // Get group name
+      const groupSnap = await getDoc(doc(db, 'groups', groupId));
+      const groupName = groupSnap.data()?.name || 'Nhóm';
+      
+      let sentCount = 0;
+      
+      for (const tx of myDebtors) {
+        const debtorId = tx.from;
+        const amount = tx.amount;
+        
+        // 1. In-app notification
+        await addDoc(collection(db, 'notifications'), {
+          userId: debtorId,
+          title: `🔔 Nhắc nợ: ${groupName}`,
+          body: `Bạn đang nợ ${currentUserName} ${amount.toLocaleString()}đ trong nhóm. Vui lòng thanh toán sớm!`,
+          type: 'DEBT_REMINDER',
+          isRead: false,
+          dataPayload: { groupId },
+          createdAt: serverTimestamp(),
+        });
+        
+        // 2. Push Notification
+        const userSnap = await getDoc(doc(db, 'users', debtorId));
+        if (userSnap.exists()) {
+          const userData = userSnap.data();
+          const pushToken = userData.pushToken;
+          const notificationsEnabled = userData.notificationsEnabled !== false;
+          
+          if (pushToken && notificationsEnabled) {
+            await sendPushNotification(
+              pushToken,
+              `🔔 Nhắc nợ: ${groupName}`,
+              `Bạn đang nợ ${currentUserName} ${amount.toLocaleString()}đ trong nhóm. Vui lòng thanh toán sớm!`,
+              { groupId }
+            );
+          }
+        }
+        sentCount++;
+      }
+      
+      Alert.alert('Thành công', `Đã gửi thông báo nhắc nợ tới ${sentCount} thành viên.`);
+    } catch (error) {
+      console.error('Error sending reminders:', error);
+      Alert.alert('Lỗi', 'Không thể gửi thông báo nhắc nợ. Vui lòng thử lại.');
+    } finally {
+      setSendingReminders(false);
+    }
+  };
 
   const calculateDebts = async () => {
     try {
@@ -52,10 +123,15 @@ export default function DebtSummaryScreen({ route, navigation }: any) {
 
         if (inv.items && inv.items.length > 0) {
           inv.items.forEach((item: any) => {
-            const shareAmount = item.price / item.sharedBy.length;
+            const shareAmount = item.price / (item.sharedBy.length || 1);
             item.sharedBy.forEach((uid: string) => {
               if (balancesMap[uid]) balancesMap[uid].net -= shareAmount;
             });
+          });
+        } else if (inv.sharedBy && inv.sharedBy.length > 0) {
+          const perPerson = totalAmount / inv.sharedBy.length;
+          inv.sharedBy.forEach((id: string) => {
+            if (balancesMap[id]) balancesMap[id].net -= perPerson;
           });
         } else {
           const perPerson = totalAmount / memberIds.length;
@@ -157,8 +233,14 @@ export default function DebtSummaryScreen({ route, navigation }: any) {
             )}
             
             {optimizedTransactions.length > 0 && (
-              <TouchableOpacity style={styles.remindButton}>
-                <Text style={styles.remindButtonText}>Gửi thông báo nhắc nợ</Text>
+              <TouchableOpacity 
+                style={[styles.remindButton, sendingReminders && { opacity: 0.6 }]} 
+                onPress={handleSendReminders}
+                disabled={sendingReminders}
+              >
+                <Text style={styles.remindButtonText}>
+                  {sendingReminders ? 'Đang gửi...' : 'Gửi thông báo nhắc nợ'}
+                </Text>
               </TouchableOpacity>
             )}
           </View>

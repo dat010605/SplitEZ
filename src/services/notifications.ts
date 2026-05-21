@@ -16,6 +16,9 @@ Notifications.setNotificationHandler({
 });
 
 export async function registerForPushNotificationsAsync() {
+  if (Platform.OS === 'web') {
+    return;
+  }
   let token;
 
   // expo-notifications push token is NOT supported in Expo Go from SDK 53+

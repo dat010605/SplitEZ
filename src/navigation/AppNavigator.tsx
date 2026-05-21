@@ -1,10 +1,10 @@
 // @ts-nocheck
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View, ActivityIndicator } from 'react-native';
-import { MessageCircle, User } from 'lucide-react-native';
+import { MessageCircle, User, Bell } from 'lucide-react-native';
 
 // Screens
 import LoginScreen from '../screens/auth/LoginScreen';
@@ -17,11 +17,13 @@ import ScanQRScreen from '../screens/groups/ScanQRScreen';
 import DebtSummaryScreen from '../screens/groups/DebtSummaryScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import AccountSettingsScreen from '../screens/profile/AccountSettingsScreen';
+import NotificationScreen from '../screens/profile/NotificationScreen';
 
 // Store & Firebase
 import { useAuthStore } from '../store/useAuthStore';
-import { auth } from '../services/firebase';
+import { auth, db } from '../services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { Colors } from '../theme/colors';
 
 const Stack = createNativeStackNavigator();
@@ -34,29 +36,59 @@ const AuthStack = () => (
   </Stack.Navigator>
 );
 
-const TabNavigator = () => (
-  <Tab.Navigator
-    screenOptions={({ route }) => ({
-      tabBarIcon: ({ color, size }) => {
-        if (route.name === 'Chat') {
-          return <MessageCircle color={color} size={size} />;
-        } else if (route.name === 'Hồ sơ') {
-          return <User color={color} size={size} />;
-        }
-      },
-      tabBarActiveTintColor: Colors.primary,
-      tabBarInactiveTintColor: Colors.dark.textSecondary,
-      tabBarStyle: {
-        backgroundColor: Colors.dark.surface,
-        borderTopColor: Colors.dark.border,
-      },
-      headerShown: false,
-    })}
-  >
-    <Tab.Screen name="Chat" component={GroupListScreen} />
-    <Tab.Screen name="Hồ sơ" component={ProfileScreen} />
-  </Tab.Navigator>
-);
+const TabNavigator = () => {
+  const { user } = useAuthStore();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const q = query(
+      collection(db, 'notifications'),
+      where('userId', '==', user.uid),
+      where('isRead', '==', false)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setUnreadCount(snapshot.size);
+    }, (error) => {
+      console.log('Error listening to unread notifications count:', error);
+    });
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        tabBarIcon: ({ color, size }) => {
+          if (route.name === 'Chat') {
+            return <MessageCircle color={color} size={size} />;
+          } else if (route.name === 'Thông báo') {
+            return <Bell color={color} size={size} />;
+          } else if (route.name === 'Hồ sơ') {
+            return <User color={color} size={size} />;
+          }
+        },
+        tabBarActiveTintColor: Colors.primary,
+        tabBarInactiveTintColor: Colors.dark.textSecondary,
+        tabBarStyle: {
+          backgroundColor: Colors.dark.surface,
+          borderTopColor: Colors.dark.border,
+        },
+        headerShown: false,
+      })}
+    >
+      <Tab.Screen name="Chat" component={GroupListScreen} />
+      <Tab.Screen 
+        name="Thông báo" 
+        component={NotificationScreen} 
+        options={unreadCount > 0 ? { tabBarBadge: unreadCount } : undefined}
+      />
+      <Tab.Screen name="Hồ sơ" component={ProfileScreen} />
+    </Tab.Navigator>
+  );
+};
 
 const MainStack = () => (
   <Stack.Navigator 

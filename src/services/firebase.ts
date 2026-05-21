@@ -1,9 +1,10 @@
 import { initializeApp } from 'firebase/app';
 // @ts-ignore - getReactNativePersistence may not be in the typings
-import { initializeAuth, getReactNativePersistence } from 'firebase/auth';
+import { initializeAuth, getReactNativePersistence, getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
@@ -14,11 +15,12 @@ const firebaseConfig = {
   measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID
 };
 const app = initializeApp(firebaseConfig);
-// Initialize Auth with AsyncStorage for persistence in React Native/Expo
-export const auth = initializeAuth(app, {
-  // @ts-ignore - Firebase 11 typings sometimes omit this export but it exists at runtime
-  persistence: getReactNativePersistence(ReactNativeAsyncStorage)
-});
+// Initialize Auth safely based on platform
+export const auth = Platform.OS === 'web'
+  ? getAuth(app)
+  : initializeAuth(app, {
+      persistence: getReactNativePersistence(ReactNativeAsyncStorage)
+    });
 
 export const db = getFirestore(app);
 export const storage = getStorage(app);

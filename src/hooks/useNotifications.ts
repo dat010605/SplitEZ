@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { registerForPushNotificationsAsync } from '../services/notifications';
 
@@ -9,24 +10,26 @@ export const useNotifications = () => {
   const responseListener = useRef<Notifications.Subscription | null>(null);
 
   useEffect(() => {
-    // 1. Register categories for actionable notifications
-    Notifications.setNotificationCategoryAsync('PAYMENT_CONFIRMATION', [
-      {
-        identifier: 'CONFIRM',
-        buttonTitle: 'Xác nhận',
-        options: {
-          opensAppToForeground: false,
+    // 1. Register categories for actionable notifications (only on Native)
+    if (Platform.OS !== 'web') {
+      Notifications.setNotificationCategoryAsync('PAYMENT_CONFIRMATION', [
+        {
+          identifier: 'CONFIRM',
+          buttonTitle: 'Xác nhận',
+          options: {
+            opensAppToForeground: false,
+          },
         },
-      },
-      {
-        identifier: 'REJECT',
-        buttonTitle: 'Từ chối',
-        options: {
-          isDestructive: true,
-          opensAppToForeground: false,
+        {
+          identifier: 'REJECT',
+          buttonTitle: 'Từ chối',
+          options: {
+            isDestructive: true,
+            opensAppToForeground: false,
+          },
         },
-      },
-    ]);
+      ]);
+    }
 
     // 2. Request token
     registerForPushNotificationsAsync().then(token => setExpoPushToken(token));

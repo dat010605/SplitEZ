@@ -8,7 +8,9 @@ export interface Invoice {
   paidBy: string; // userId
   paidByName: string;
   date: any;
-  items?: Array<{ name: string; price: number }>;
+  items?: Array<{ id?: string; name: string; price: number; sharedBy: string[] }>;
+  sharedBy?: string[];
+  imageUrl?: string;
 }
 
 interface InvoiceState {

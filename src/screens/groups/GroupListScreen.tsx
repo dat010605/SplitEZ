@@ -1,13 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, StatusBar, Image, TextInput, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, StatusBar, Image, TextInput, ScrollView, Modal, ActivityIndicator, Alert } from 'react-native';
 import { Colors } from '../../theme/colors';
-import { QrCode, Search, Users, MessageSquarePlus, Archive } from 'lucide-react-native';
+import { QrCode, Search, Users, MessageSquarePlus, Archive, X, Key } from 'lucide-react-native';
 import { useGroupStore } from '../../store/useGroupStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useInvoiceStore } from '../../store/useInvoiceStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db, auth } from '../../services/firebase';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, updateDoc, doc, arrayUnion } from 'firebase/firestore';
 
 export default function GroupListScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
@@ -16,6 +16,55 @@ export default function GroupListScreen({ navigation }: any) {
   const allInvoices = useInvoiceStore((state) => state.invoices);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('Tất cả');
+
+  const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
+  const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
+
+  const handleJoinGroup = async () => {
+    if (!user) return;
+    if (joinCode.length < 6) return;
+
+    setJoining(true);
+    setJoinError('');
+
+    try {
+      const q = query(collection(db, 'groups'), where('inviteCode', '==', joinCode));
+      const querySnapshot = await getDocs(q);
+
+      if (!querySnapshot.empty) {
+        const groupDoc = querySnapshot.docs[0];
+        const groupData = groupDoc.data();
+        const groupId = groupDoc.id;
+        const members = groupData.members || [];
+
+        if (members.includes(user.uid)) {
+          setIsJoinModalOpen(false);
+          setJoinCode('');
+          navigation.navigate('Group Detail', { groupId: groupId });
+          return;
+        }
+
+        await updateDoc(doc(db, 'groups', groupId), {
+          members: arrayUnion(user.uid)
+        });
+
+        setIsJoinModalOpen(false);
+        setJoinCode('');
+        Alert.alert('Thành công', 'Bạn đã tham gia nhóm thành công!');
+        navigation.navigate('Group Detail', { groupId: groupId });
+      } else {
+        setJoinError('Không tìm thấy nhóm nào với mã mời này.');
+      }
+    } catch (error) {
+      console.error('Error joining group:', error);
+      setJoinError('Có lỗi xảy ra khi tham gia nhóm. Vui lòng thử lại.');
+    } finally {
+      setJoining(false);
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -170,13 +219,123 @@ export default function GroupListScreen({ navigation }: any) {
         )}
       />
 
+      {/* Floating Action Menu Overlay/Backdrop */}
+      {isFabMenuOpen && (
+        <TouchableOpacity
+          style={styles.backdrop}
+          activeOpacity={1}
+          onPress={() => setIsFabMenuOpen(false)}
+        />
+      )}
+
+      {/* Floating Action Menu Options */}
+      {isFabMenuOpen && (
+        <View style={styles.fabMenuContainer}>
+          <TouchableOpacity 
+            style={styles.fabMenuItem} 
+            onPress={() => {
+              setIsFabMenuOpen(false);
+              navigation.navigate('Create Group');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.fabMenuLabel}>Tạo nhóm mới</Text>
+            <View style={styles.fabMenuIconContainer}>
+              <Users color="white" size={18} />
+            </View>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.fabMenuItem} 
+            onPress={() => {
+              setIsFabMenuOpen(false);
+              setIsJoinModalOpen(true);
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.fabMenuLabel}>Nhập mã vào nhóm</Text>
+            <View style={styles.fabMenuIconContainer}>
+              <Key color="white" size={18} />
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Floating Action Button */}
       <TouchableOpacity 
-        style={[styles.fab, { bottom: 20 }]}
-        onPress={() => navigation.navigate('Create Group')}
+        style={[styles.fab, { bottom: 20, zIndex: 101 }]}
+        onPress={() => setIsFabMenuOpen(!isFabMenuOpen)}
+        activeOpacity={0.8}
       >
-        <MessageSquarePlus color="white" size={28} />
+        {isFabMenuOpen ? (
+          <X color="white" size={28} />
+        ) : (
+          <MessageSquarePlus color="white" size={28} />
+        )}
       </TouchableOpacity>
+
+      {/* Join Group Modal */}
+      <Modal
+        visible={isJoinModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setIsJoinModalOpen(false);
+          setJoinCode('');
+          setJoinError('');
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Nhập mã vào nhóm</Text>
+            <Text style={styles.modalDescription}>
+              Nhập mã mời gồm 6 ký tự để tham gia nhóm chia tiền.
+            </Text>
+            
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Ví dụ: FH8S2A"
+              placeholderTextColor={Colors.dark.textSecondary}
+              value={joinCode}
+              onChangeText={(text) => {
+                setJoinCode(text.toUpperCase());
+                if (text.length > 0) setJoinError('');
+              }}
+              maxLength={6}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+
+            {joinError ? <Text style={styles.modalErrorText}>{joinError}</Text> : null}
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity 
+                style={[styles.modalButton, styles.modalButtonCancel]} 
+                onPress={() => {
+                  setIsJoinModalOpen(false);
+                  setJoinCode('');
+                  setJoinError('');
+                }}
+                disabled={joining}
+              >
+                <Text style={styles.modalButtonTextCancel}>Hủy</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={[styles.modalButton, styles.modalButtonSubmit, (joining || joinCode.length < 6) && { opacity: 0.5 }]} 
+                onPress={handleJoinGroup}
+                disabled={joining || joinCode.length < 6}
+              >
+                {joining ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text style={styles.modalButtonTextSubmit}>Tham gia</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -390,5 +549,134 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 5,
     elevation: 8,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    zIndex: 90,
+  },
+  fabMenuContainer: {
+    position: 'absolute',
+    right: 20,
+    bottom: 90,
+    alignItems: 'flex-end',
+    gap: 12,
+    zIndex: 100,
+  },
+  fabMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.dark.surface,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  fabMenuLabel: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginRight: 8,
+  },
+  fabMenuIconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    width: '85%',
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 16,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  modalTitle: {
+    color: 'white',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  modalDescription: {
+    color: Colors.dark.textSecondary,
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  modalInput: {
+    width: '100%',
+    backgroundColor: Colors.dark.background,
+    borderRadius: 8,
+    borderColor: Colors.dark.border,
+    borderWidth: 1,
+    color: 'white',
+    fontSize: 18,
+    textAlign: 'center',
+    paddingVertical: 12,
+    fontWeight: 'bold',
+    letterSpacing: 2,
+    marginBottom: 16,
+  },
+  modalErrorText: {
+    color: '#ef4444',
+    fontSize: 13,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 12,
+  },
+  modalButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalButtonCancel: {
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+  },
+  modalButtonSubmit: {
+    backgroundColor: Colors.primary,
+  },
+  modalButtonTextCancel: {
+    color: Colors.dark.textSecondary,
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+  modalButtonTextSubmit: {
+    color: 'white',
+    fontSize: 15,
+    fontWeight: 'bold',
   },
 });

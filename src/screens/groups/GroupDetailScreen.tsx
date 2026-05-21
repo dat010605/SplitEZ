@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, Image, Dimensions, FlatList, Modal } from 'react-native';
 import { Colors } from '../../theme/colors';
-import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X } from 'lucide-react-native';
+import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X, Image as ImageIcon } from 'lucide-react-native';
 import { useGroupStore } from '../../store/useGroupStore';
 import { useInvoiceStore } from '../../store/useInvoiceStore';
 import QRCode from 'react-native-qrcode-svg';
@@ -17,6 +17,11 @@ export default function GroupDetailScreen({ route, navigation }: any) {
   const { groupId } = route.params;
   const [showQRModal, setShowQRModal] = useState(false);
   const [memberNames, setMemberNames] = useState<{[key: string]: string}>({});
+  const [showImagesModal, setShowImagesModal] = useState(false);
+  const [selectedFullImage, setSelectedFullImage] = useState<string | null>(null);
+
+  const groups = useGroupStore((state) => state.groups);
+  const group = groups.find(g => g.id === groupId);
 
   useEffect(() => {
     const fetchMemberNames = async () => {
@@ -43,14 +48,15 @@ export default function GroupDetailScreen({ route, navigation }: any) {
     fetchMemberNames();
   }, [group?.members]);
   
-  const groups = useGroupStore((state) => state.groups);
-  const group = groups.find(g => g.id === groupId);
-  
   const allInvoices = useInvoiceStore((state) => state.invoices);
   const invoices = useMemo(() => 
     allInvoices.filter(inv => inv.groupId === groupId), 
     [allInvoices, groupId]
   );
+
+  const invoicesWithImages = useMemo(() => {
+    return invoices.filter(inv => !!inv.imageUrl);
+  }, [invoices]);
 
   const totalSpent = useMemo(() => {
     return invoices.reduce((sum, inv) => sum + inv.amount, 0);
@@ -59,14 +65,32 @@ export default function GroupDetailScreen({ route, navigation }: any) {
   const userBalance = useMemo(() => {
     if (!group || !auth.currentUser) return 0;
     const userId = auth.currentUser.uid;
-    const memberCount = group.members.length || 1;
     
     return invoices.reduce((balance, inv) => {
-      const share = inv.amount / memberCount;
+      // 1. If it has items, calculate based on items
+      if (inv.items && inv.items.length > 0) {
+        let userShare = 0;
+        inv.items.forEach((item: any) => {
+          if (item.sharedBy.includes(userId)) {
+            userShare += item.price / (item.sharedBy.length || 1);
+          }
+        });
+        if (inv.paidBy === userId) {
+          return balance + (inv.amount - userShare);
+        } else {
+          return balance - userShare;
+        }
+      }
+      
+      // 2. If it has invoice-level sharedBy
+      const sharingMembers = inv.sharedBy && inv.sharedBy.length > 0 ? inv.sharedBy : group.members;
+      const isSharing = sharingMembers.includes(userId);
+      const share = inv.amount / (sharingMembers.length || 1);
+      
       if (inv.paidBy === userId) {
-        return balance + (inv.amount - share);
+        return balance + (inv.amount - (isSharing ? share : 0));
       } else {
-        return balance - share;
+        return balance - (isSharing ? share : 0);
       }
     }, 0);
   }, [invoices, group, auth.currentUser]);
@@ -177,6 +201,80 @@ export default function GroupDetailScreen({ route, navigation }: any) {
         </View>
       </Modal>
 
+      {/* Invoice Images Gallery Modal */}
+      <Modal
+        visible={showImagesModal}
+        animationType="slide"
+        onRequestClose={() => setShowImagesModal(false)}
+      >
+        <View style={[styles.galleryContainer, { paddingTop: insets.top }]}>
+          <View style={styles.galleryHeader}>
+            <TouchableOpacity 
+              style={styles.galleryHeaderClose} 
+              onPress={() => setShowImagesModal(false)}
+            >
+              <ChevronLeft color="white" size={28} />
+            </TouchableOpacity>
+            <Text style={styles.galleryHeaderTitle}>Ảnh hóa đơn nhóm</Text>
+            <View style={{ width: 28 }} />
+          </View>
+
+          {invoicesWithImages.length === 0 ? (
+            <View style={styles.galleryEmptyState}>
+              <ImageIcon color={Colors.dark.textSecondary} size={48} style={{ marginBottom: 12 }} />
+              <Text style={styles.galleryEmptyText}>Không có ảnh hóa đơn nào được tải lên.</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={invoicesWithImages}
+              keyExtractor={(item) => item.id}
+              numColumns={2}
+              contentContainerStyle={styles.galleryGrid}
+              renderItem={({ item }) => (
+                <TouchableOpacity 
+                  style={styles.galleryCard} 
+                  onPress={() => setSelectedFullImage(item.imageUrl)}
+                  activeOpacity={0.8}
+                >
+                  <Image source={{ uri: item.imageUrl }} style={styles.galleryImage} resizeMode="cover" />
+                  <View style={styles.galleryCardInfo}>
+                    <Text style={styles.galleryCardTitle} numberOfLines={1}>{item.title}</Text>
+                    <Text style={styles.galleryCardAmount}>{item.amount.toLocaleString()}đ</Text>
+                    <Text style={styles.galleryCardMeta} numberOfLines={1}>
+                      {memberNames[item.paidBy] || 'Thành viên'} • {new Date(item.date).toLocaleDateString('vi-VN')}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+            />
+          )}
+        </View>
+
+        {/* Fullscreen Image Preview Overlap */}
+        {selectedFullImage && (
+          <Modal
+            visible={!!selectedFullImage}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setSelectedFullImage(null)}
+          >
+            <View style={styles.fullScreenOverlay}>
+              <TouchableOpacity 
+                style={styles.fullScreenCloseBtn} 
+                onPress={() => setSelectedFullImage(null)}
+              >
+                <X color="white" size={32} />
+              </TouchableOpacity>
+              <Image 
+                source={{ uri: selectedFullImage }} 
+                style={styles.fullScreenImage} 
+                resizeMode="contain" 
+              />
+            </View>
+          </Modal>
+        )}
+      </Modal>
+
       <ScrollView 
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
@@ -197,13 +295,23 @@ export default function GroupDetailScreen({ route, navigation }: any) {
               </Text>
             </View>
           </View>
-          <TouchableOpacity 
-            style={styles.debtButton}
-            onPress={() => navigation.navigate('Debt Summary', { groupId })}
-          >
-            <CreditCard color={Colors.primary} size={18} />
-            <Text style={styles.debtButtonText}>Báo cáo nợ & Thanh toán</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <TouchableOpacity 
+              style={[styles.debtButton, { flex: 1, marginTop: 0 }]}
+              onPress={() => navigation.navigate('Debt Summary', { groupId })}
+            >
+              <CreditCard color={Colors.primary} size={18} />
+              <Text style={styles.debtButtonText} numberOfLines={1}>Báo cáo nợ</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.debtButton, { flex: 1, marginTop: 0, backgroundColor: '#1e293b' }]}
+              onPress={() => setShowImagesModal(true)}
+            >
+              <ImageIcon color={Colors.primary} size={18} />
+              <Text style={styles.debtButtonText} numberOfLines={1}>Ảnh hóa đơn</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.section}>
@@ -588,5 +696,90 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     letterSpacing: 4,
-  }
+  },
+  galleryContainer: {
+    flex: 1,
+    backgroundColor: '#0f172a',
+  },
+  galleryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
+    backgroundColor: '#1e293b',
+  },
+  galleryHeaderClose: {
+    padding: 4,
+  },
+  galleryHeaderTitle: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  galleryEmptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 30,
+  },
+  galleryEmptyText: {
+    color: Colors.dark.textSecondary,
+    fontSize: 15,
+    textAlign: 'center',
+  },
+  galleryGrid: {
+    padding: 12,
+  },
+  galleryCard: {
+    flex: 0.5,
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    margin: 6,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+  },
+  galleryImage: {
+    width: '100%',
+    height: 140,
+    backgroundColor: '#0f172a',
+  },
+  galleryCardInfo: {
+    padding: 10,
+  },
+  galleryCardTitle: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  galleryCardAmount: {
+    color: Colors.primary,
+    fontSize: 13,
+    fontWeight: 'bold',
+    marginTop: 2,
+  },
+  galleryCardMeta: {
+    color: Colors.dark.textSecondary,
+    fontSize: 11,
+    marginTop: 4,
+  },
+  fullScreenOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fullScreenCloseBtn: {
+    position: 'absolute',
+    top: 40,
+    right: 20,
+    zIndex: 10,
+    padding: 10,
+  },
+  fullScreenImage: {
+    width: '100%',
+    height: '80%',
+  },
 });
