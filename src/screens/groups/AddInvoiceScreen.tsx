@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../theme/colors';
 import { ChevronLeft, Receipt, DollarSign, Save, Camera, Image as ImageIcon, X, Check } from 'lucide-react-native';
 import { auth, db } from '../../services/firebase';
-import { collection, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useInvoiceStore } from '../../store/useInvoiceStore';
 import * as ImagePicker from 'expo-image-picker';
 import { sendPushNotification } from '../../services/notifications';
@@ -22,7 +22,7 @@ interface InvoiceItem {
 }
 
 export default function AddInvoiceScreen({ route, navigation }: any) {
-  const { groupId } = route.params;
+  const { groupId, invoiceId } = route.params;
   const user = auth.currentUser;
   const addInvoiceLocal = useInvoiceStore(state => state.addInvoice);
 
@@ -39,7 +39,29 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
 
   useEffect(() => {
     fetchMembers();
-  }, []);
+    if (invoiceId) {
+      fetchInvoiceData();
+    }
+  }, [invoiceId]);
+
+  const fetchInvoiceData = async () => {
+    try {
+      const invSnap = await getDoc(doc(db, 'groups', groupId, 'invoices', invoiceId));
+      if (invSnap.exists()) {
+        const data = invSnap.data();
+        setTitle(data.title || '');
+        setAmount(data.amount ? data.amount.toString() : '');
+        if (data.paidBy) setPaidBy(data.paidBy);
+        setItems(data.items || []);
+        setSelectedShares(data.sharedBy || []);
+        if (data.imageUrl) {
+          setImageUri(data.imageUrl);
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching invoice:', error);
+    }
+  };
 
   const fetchMembers = async () => {
     try {
@@ -64,7 +86,9 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
           }
         }
         setGroupMembers(membersData);
-        setSelectedShares(memberIds);
+        if (!invoiceId) {
+          setSelectedShares(memberIds);
+        }
       }
     } catch (error) { console.error(error); }
   };
@@ -123,21 +147,35 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
     }
     setLoading(true);
     try {
-      const imageUrl = base64Image ? `data:image/jpeg;base64,${base64Image}` : (imageUri?.startsWith('data:') ? imageUri : null);
+      let finalImageUrl = imageUri;
+      if (base64Image) {
+        finalImageUrl = `data:image/jpeg;base64,${base64Image}`;
+      } else if (!imageUri || (!imageUri.startsWith('data:') && !imageUri.startsWith('http'))) {
+        finalImageUrl = null;
+      }
 
-      await addDoc(collection(db, 'groups', groupId, 'invoices'), {
-        groupId,
+      const invoiceData = {
         title,
         amount: parseFloat(amount),
         paidBy: paidBy,
         items: items,
         sharedBy: items.length === 0 ? selectedShares : [],
-        createdAt: serverTimestamp(),
-        imageUrl: imageUrl,
-      });
+        imageUrl: finalImageUrl,
+      };
+
+      if (invoiceId) {
+        await updateDoc(doc(db, 'groups', groupId, 'invoices', invoiceId), invoiceData);
+      } else {
+        await addDoc(collection(db, 'groups', groupId, 'invoices'), {
+          groupId,
+          ...invoiceData,
+          createdAt: serverTimestamp(),
+        });
+      }
       
-      // Gửi thông báo cho các thành viên khác trong nhóm
-      try {
+      // Gửi thông báo cho các thành viên khác trong nhóm (chỉ khi tạo mới)
+      if (!invoiceId) {
+        try {
         const groupSnap = await getDoc(doc(db, 'groups', groupId));
         if (groupSnap.exists()) {
           const groupData = groupSnap.data();
@@ -186,6 +224,7 @@ export default function AddInvoiceScreen({ route, navigation }: any) {
       } catch (err) {
         console.log('Lỗi gửi thông báo:', err);
       }
+    }
 
       navigation.goBack();
     } catch (error: any) { 

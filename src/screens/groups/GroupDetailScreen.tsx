@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, Image, Dimensions, FlatList, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, Image, Dimensions, FlatList, Modal, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { Colors } from '../../theme/colors';
-import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X, Image as ImageIcon } from 'lucide-react-native';
+import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X, Image as ImageIcon, Pencil } from 'lucide-react-native';
 import { useGroupStore } from '../../store/useGroupStore';
 import { useInvoiceStore } from '../../store/useInvoiceStore';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db, auth } from '../../services/firebase';
-import { collection, query, orderBy, onSnapshot, getDoc, doc } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, getDoc, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { useEffect } from 'react';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -19,6 +19,9 @@ export default function GroupDetailScreen({ route, navigation }: any) {
   const [memberNames, setMemberNames] = useState<{[key: string]: string}>({});
   const [showImagesModal, setShowImagesModal] = useState(false);
   const [selectedFullImage, setSelectedFullImage] = useState<string | null>(null);
+  const [showEditNameModal, setShowEditNameModal] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [isUpdatingName, setIsUpdatingName] = useState(false);
 
   const groups = useGroupStore((state) => state.groups);
   const group = groups.find(g => g.id === groupId);
@@ -131,8 +134,57 @@ export default function GroupDetailScreen({ route, navigation }: any) {
     }
   };
 
+  const handleInvoicePress = (invoice: any) => {
+    Alert.alert(
+      'Tùy chọn hóa đơn',
+      invoice.title,
+      [
+        {
+          text: 'Chỉnh sửa',
+          onPress: () => navigation.navigate('Add Invoice', { groupId, invoiceId: invoice.id })
+        },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: () => handleDeleteInvoice(invoice.id)
+        },
+        {
+          text: 'Hủy',
+          style: 'cancel'
+        }
+      ]
+    );
+  };
+
+  const handleDeleteInvoice = (invoiceId: string) => {
+    Alert.alert(
+      'Xác nhận xóa',
+      'Bạn có chắc chắn muốn xóa hóa đơn này không? Hành động này không thể hoàn tác.',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        { 
+          text: 'Xóa', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteDoc(doc(db, 'groups', groupId, 'invoices', invoiceId));
+            } catch (error) {
+              console.error('Error deleting invoice:', error);
+              Alert.alert('Lỗi', 'Không thể xóa hóa đơn. Vui lòng thử lại.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
   const renderInvoiceItem = (invoice: any) => (
-    <View key={invoice.id} style={styles.invoiceItem}>
+    <TouchableOpacity 
+      key={invoice.id} 
+      style={styles.invoiceItem}
+      onPress={() => handleInvoicePress(invoice)}
+      activeOpacity={0.7}
+    >
       <View style={styles.invoiceIcon}>
         <Receipt color={Colors.primary} size={20} />
       </View>
@@ -141,7 +193,7 @@ export default function GroupDetailScreen({ route, navigation }: any) {
         <Text style={styles.invoiceSubtitle} numberOfLines={1}>Trả bởi {memberNames[invoice.paidBy] || invoice.paidByName || 'Thành viên'}</Text>
       </View>
       <Text style={styles.invoiceAmount}>{invoice.amount.toLocaleString()}đ</Text>
-    </View>
+    </TouchableOpacity>
   );
 
   return (
@@ -156,6 +208,15 @@ export default function GroupDetailScreen({ route, navigation }: any) {
             <Image source={{ uri: group.imageUri }} style={styles.headerAvatar} />
           )}
           <Text style={styles.headerTitle} numberOfLines={1}>{group.name}</Text>
+          <TouchableOpacity 
+            onPress={() => {
+              setNewGroupName(group.name);
+              setShowEditNameModal(true);
+            }}
+            style={{ padding: 4 }}
+          >
+            <Pencil color={Colors.dark.textSecondary} size={18} />
+          </TouchableOpacity>
         </View>
 
         <View style={{ flexDirection: 'row' }}>
@@ -167,6 +228,67 @@ export default function GroupDetailScreen({ route, navigation }: any) {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Edit Group Name Modal */}
+      <Modal
+        visible={showEditNameModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowEditNameModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Đổi tên nhóm</Text>
+            
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Nhập tên nhóm mới"
+              placeholderTextColor={Colors.dark.textSecondary}
+              value={newGroupName}
+              onChangeText={setNewGroupName}
+              autoFocus
+            />
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity 
+                style={[styles.modalButton, styles.modalButtonCancel]} 
+                onPress={() => setShowEditNameModal(false)}
+                disabled={isUpdatingName}
+              >
+                <Text style={styles.modalButtonTextCancel}>Hủy</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={[styles.modalButton, styles.modalButtonSubmit, (!newGroupName.trim() || isUpdatingName) && { opacity: 0.5 }]} 
+                onPress={async () => {
+                  if (!newGroupName.trim() || !group) return;
+                  setIsUpdatingName(true);
+                  try {
+                    const groupRef = doc(db, 'groups', group.id);
+                    await updateDoc(groupRef, { name: newGroupName.trim() });
+                    // Store will be updated via onSnapshot in GroupListScreen if active, 
+                    // or we manually update it to be safe
+                    const { groups, setGroups } = useGroupStore.getState();
+                    setGroups(groups.map(g => g.id === group.id ? { ...g, name: newGroupName.trim() } : g));
+                    setShowEditNameModal(false);
+                  } catch (e) {
+                    console.error('Error updating group name:', e);
+                  } finally {
+                    setIsUpdatingName(false);
+                  }
+                }}
+                disabled={!newGroupName.trim() || isUpdatingName}
+              >
+                {isUpdatingName ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text style={styles.modalButtonTextSubmit}>Lưu</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* QR Code Modal */}
       <Modal
@@ -696,6 +818,48 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     letterSpacing: 4,
+  },
+  modalInput: {
+    width: '100%',
+    backgroundColor: Colors.dark.background,
+    borderRadius: 8,
+    borderColor: Colors.dark.border,
+    borderWidth: 1,
+    color: 'white',
+    fontSize: 16,
+    textAlign: 'center',
+    paddingVertical: 12,
+    fontWeight: 'bold',
+    marginBottom: 20,
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 12,
+  },
+  modalButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalButtonCancel: {
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+  },
+  modalButtonSubmit: {
+    backgroundColor: Colors.primary,
+  },
+  modalButtonTextCancel: {
+    color: Colors.dark.textSecondary,
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+  modalButtonTextSubmit: {
+    color: 'white',
+    fontSize: 15,
+    fontWeight: 'bold',
   },
   galleryContainer: {
     flex: 1,
