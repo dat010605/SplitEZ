@@ -18,6 +18,7 @@ import DebtSummaryScreen from '../screens/groups/DebtSummaryScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import AccountSettingsScreen from '../screens/profile/AccountSettingsScreen';
 import NotificationScreen from '../screens/profile/NotificationScreen';
+import SettleDebtScreen from '../screens/groups/SettleDebtScreen';
 
 // Store & Firebase
 import { useAuthStore } from '../store/useAuthStore';
@@ -105,6 +106,7 @@ const MainStack = () => (
     <Stack.Screen name="Scan QR" component={ScanQRScreen} options={{ headerShown: false }} />
     <Stack.Screen name="Debt Summary" component={DebtSummaryScreen} options={{ headerShown: false }} />
     <Stack.Screen name="Add Invoice" component={AddInvoiceScreen} options={{ headerShown: false }} />
+    <Stack.Screen name="Settle Debt" component={SettleDebtScreen} options={{ headerShown: false, presentation: 'modal' }} />
     <Stack.Screen name="Account Settings" component={AccountSettingsScreen} options={{ headerShown: false }} />
   </Stack.Navigator>
 );

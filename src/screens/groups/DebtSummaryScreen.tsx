@@ -214,20 +214,36 @@ export default function DebtSummaryScreen({ route, navigation }: any) {
             ) : (
               optimizedTransactions.map((item, index) => (
                 <View key={index} style={styles.card}>
-                  <View style={styles.person}>
-                    <Text style={styles.name}>{item.fromName}</Text>
-                    <Text style={styles.role}>Người trả</Text>
-                  </View>
-                  
-                  <View style={styles.amountContainer}>
-                    <ArrowRight color={Colors.primary} size={20} />
-                    <Text style={styles.amount}>{item.amount.toLocaleString()}đ</Text>
+                  <View style={styles.transactionRow}>
+                    <View style={styles.person}>
+                      <Text style={styles.name}>{item.fromName}</Text>
+                      <Text style={styles.role}>Người nợ</Text>
+                    </View>
+                    
+                    <View style={styles.amountContainer}>
+                      <ArrowRight color={Colors.primary} size={20} />
+                      <Text style={styles.amount}>{item.amount.toLocaleString()}đ</Text>
+                    </View>
+
+                    <View style={styles.person}>
+                      <Text style={[styles.name, { textAlign: 'right' }]}>{item.toName}</Text>
+                      <Text style={[styles.role, { textAlign: 'right' }]}>Chủ nợ</Text>
+                    </View>
                   </View>
 
-                  <View style={styles.person}>
-                    <Text style={[styles.name, { textAlign: 'right' }]}>{item.toName}</Text>
-                    <Text style={[styles.role, { textAlign: 'right' }]}>Người nhận</Text>
-                  </View>
+                  <TouchableOpacity 
+                    style={styles.settleButton}
+                    onPress={() => navigation.navigate('Settle Debt', {
+                      groupId,
+                      payerId: item.from,
+                      payerName: item.fromName,
+                      receiverId: item.to,
+                      receiverName: item.toName,
+                      amount: item.amount
+                    })}
+                  >
+                    <Text style={styles.settleButtonText}>Thanh toán nợ</Text>
+                  </TouchableOpacity>
                 </View>
               ))
             )}
@@ -265,7 +281,8 @@ const styles = StyleSheet.create({
   barBackground: { height: 10, backgroundColor: '#334155', borderRadius: 5, overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: 5 },
   transactionsContainer: { paddingBottom: 40 },
-  card: { backgroundColor: '#1e293b', padding: 20, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  card: { backgroundColor: '#1e293b', padding: 16, borderRadius: 16, marginBottom: 12 },
+  transactionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
   person: { flex: 1 },
   name: { color: 'white', fontWeight: 'bold', fontSize: 15 },
   role: { color: '#64748b', fontSize: 11, marginTop: 4 },
@@ -273,5 +290,7 @@ const styles = StyleSheet.create({
   amount: { color: Colors.primary, fontWeight: 'bold', fontSize: 16, marginTop: 5 },
   empty: { color: '#64748b', textAlign: 'center', marginTop: 20 },
   remindButton: { backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 16 },
-  remindButtonText: { color: 'white', fontWeight: 'bold', fontSize: 16 }
+  remindButtonText: { color: 'white', fontWeight: 'bold', fontSize: 16 },
+  settleButton: { backgroundColor: 'rgba(56, 189, 248, 0.1)', paddingVertical: 10, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(56, 189, 248, 0.3)' },
+  settleButtonText: { color: Colors.primary, fontWeight: '600', fontSize: 14 }
 });

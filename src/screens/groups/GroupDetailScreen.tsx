@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, Image, Dimensions, FlatList, Modal, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { Colors } from '../../theme/colors';
-import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X, Image as ImageIcon, Pencil } from 'lucide-react-native';
+import { ChevronLeft, Share2, Users, Receipt, CreditCard, UserPlus, QrCode, X, Image as ImageIcon, Pencil, CheckCircle } from 'lucide-react-native';
 import { useGroupStore } from '../../store/useGroupStore';
 import { useInvoiceStore } from '../../store/useInvoiceStore';
 import QRCode from 'react-native-qrcode-svg';
@@ -178,23 +178,38 @@ export default function GroupDetailScreen({ route, navigation }: any) {
     );
   };
 
-  const renderInvoiceItem = (invoice: any) => (
-    <TouchableOpacity 
-      key={invoice.id} 
-      style={styles.invoiceItem}
-      onPress={() => handleInvoicePress(invoice)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.invoiceIcon}>
-        <Receipt color={Colors.primary} size={20} />
-      </View>
-      <View style={styles.invoiceInfo}>
-        <Text style={styles.invoiceTitle} numberOfLines={1}>{invoice.title}</Text>
-        <Text style={styles.invoiceSubtitle} numberOfLines={1}>Trả bởi {memberNames[invoice.paidBy] || invoice.paidByName || 'Thành viên'}</Text>
-      </View>
-      <Text style={styles.invoiceAmount}>{invoice.amount.toLocaleString()}đ</Text>
-    </TouchableOpacity>
-  );
+  const renderInvoiceItem = (invoice: any) => {
+    const isSettlement = invoice.isSettlement;
+    
+    return (
+      <TouchableOpacity 
+        key={invoice.id} 
+        style={styles.invoiceItem}
+        onPress={() => handleInvoicePress(invoice)}
+        activeOpacity={0.7}
+      >
+        <View style={[styles.invoiceIcon, isSettlement && { backgroundColor: 'rgba(34, 197, 94, 0.1)' }]}>
+          {isSettlement ? (
+            <CheckCircle color={Colors.success} size={20} />
+          ) : (
+            <Receipt color={Colors.primary} size={20} />
+          )}
+        </View>
+        <View style={styles.invoiceInfo}>
+          <Text style={styles.invoiceTitle} numberOfLines={1}>{invoice.title}</Text>
+          <Text style={styles.invoiceSubtitle} numberOfLines={1}>
+            {isSettlement 
+              ? `${memberNames[invoice.paidBy] || 'Thành viên'} đã trả cho ${memberNames[invoice.sharedBy?.[0]] || 'Thành viên'}`
+              : `Trả bởi ${memberNames[invoice.paidBy] || invoice.paidByName || 'Thành viên'}`
+            }
+          </Text>
+        </View>
+        <Text style={[styles.invoiceAmount, isSettlement && { color: Colors.success }]}>
+          {invoice.amount.toLocaleString()}đ
+        </Text>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
